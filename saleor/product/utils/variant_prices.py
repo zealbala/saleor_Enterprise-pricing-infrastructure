@@ -216,14 +216,14 @@ def _update_or_create_listings(
 
 def _create_variant_listing_promotion_rule(variant_listing_promotion_rule_to_create):
     with transaction.atomic():
-        rule_ids = [
+        rule_ids = {
             listing.promotion_rule_id
             for listing in variant_listing_promotion_rule_to_create
-        ]
-        listing_ids = [
+        }
+        listing_ids = {
             listing.variant_channel_listing_id
             for listing in variant_listing_promotion_rule_to_create
-        ]
+        }
         # Lock PromotionRule and ProductVariantChannelListing before bulk_create
         rules = (
             PromotionRule.objects.filter(id__in=rule_ids)
@@ -235,19 +235,15 @@ def _create_variant_listing_promotion_rule(variant_listing_promotion_rule_to_cre
             .select_for_update()
             .order_by("pk")
         )
-        # Do not create VariantChannelListingPromotionRule for rules that were deleted.
-        if len(rules) < len(rule_ids):
+        # Materialize each locked ID set once, not once per proposed relation.
+        locked_rule_ids = set(rules.values_list("pk", flat=True))
+        locked_listing_ids = set(variant_listings.values_list("pk", flat=True))
+        if locked_rule_ids != rule_ids or locked_listing_ids != listing_ids:
             variant_listing_promotion_rule_to_create = [
                 listing
                 for listing in variant_listing_promotion_rule_to_create
-                if listing.promotion_rule_id in {rule.id for rule in rules}
-            ]
-        if len(variant_listings) < len(listing_ids):
-            variant_listing_promotion_rule_to_create = [
-                listing
-                for listing in variant_listing_promotion_rule_to_create
-                if listing.variant_channel_listing_id
-                in {listing.id for listing in variant_listings}
+                if listing.promotion_rule_id in locked_rule_ids
+                and listing.variant_channel_listing_id in locked_listing_ids
             ]
         # After migrating to Django 4.0 we should use `update_conflicts` instead
         # of `ignore_conflicts`
