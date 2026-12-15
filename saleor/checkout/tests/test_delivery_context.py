@@ -1,4 +1,5 @@
 import datetime
+import json
 from decimal import Decimal
 from unittest import mock
 
@@ -41,9 +42,10 @@ def _assert_built_in_shipping_method(
     assert checkout_delivery.name == available_shipping_method.name
     assert checkout_delivery.price_amount == shipping_listing.price_amount
     assert checkout_delivery.currency == shipping_listing.price.currency
-    assert str(checkout_delivery.description) == str(
-        available_shipping_method.description
-    )
+    stored_description = checkout_delivery.description
+    if stored_description is not None:
+        stored_description = json.loads(stored_description)
+    assert stored_description == available_shipping_method.description
     assert (
         checkout_delivery.minimum_delivery_days
         == available_shipping_method.minimum_delivery_days

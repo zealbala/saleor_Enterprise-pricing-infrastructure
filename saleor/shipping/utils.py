@@ -1,3 +1,5 @@
+import ast
+import json
 import logging
 from typing import TYPE_CHECKING, Optional
 
@@ -65,13 +67,44 @@ def convert_to_shipping_method_data(
     )
 
 
+def _serialize_delivery_description(
+    shipping_method_data: ShippingMethodData,
+) -> str | None:
+    """Return the description as stored on a checkout delivery.
+
+    A built-in shipping method's description is rich text (Editor.js JSON), so it
+    is stored as JSON text. An external method's description is plain text.
+    """
+    description = shipping_method_data.description
+    if description is None or shipping_method_data.is_external:
+        return description
+    return json.dumps(description)
+
+
+def _deserialize_delivery_description(checkout_delivery: CheckoutDelivery):
+    """Return a checkout delivery's description in its shipping method's form."""
+    description = checkout_delivery.description
+    if not description or checkout_delivery.is_external:
+        return description
+    try:
+        return json.loads(description)
+    except ValueError:
+        pass
+    # Deliveries cached before descriptions were stored as JSON hold the
+    # Python repr of the rich text.
+    try:
+        return ast.literal_eval(description)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return None
+
+
 def convert_checkout_delivery_to_shipping_method_data(
     checkout_delivery: CheckoutDelivery,
 ) -> "ShippingMethodData":
     return ShippingMethodData(
         id=checkout_delivery.shipping_method_id,
         name=checkout_delivery.name,
-        description=checkout_delivery.description,
+        description=_deserialize_delivery_description(checkout_delivery),
         maximum_delivery_days=checkout_delivery.maximum_delivery_days,
         minimum_delivery_days=checkout_delivery.minimum_delivery_days,
         metadata=checkout_delivery.metadata,
@@ -112,7 +145,7 @@ def convert_shipping_method_data_to_checkout_delivery(
         external_shipping_method_id=external_shipping_method_id,
         built_in_shipping_method_id=built_in_shipping_method_id,
         name=shipping_method_data.name or "",
-        description=shipping_method_data.description,
+        description=_serialize_delivery_description(shipping_method_data),
         price_amount=shipping_method_data.price.amount,
         currency=shipping_method_data.price.currency,
         maximum_delivery_days=shipping_method_data.maximum_delivery_days,
